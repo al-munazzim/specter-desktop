@@ -1,0 +1,66 @@
+name: Independent Windows specterd v2.5.0-pre1 rebuild
+on:
+  push:
+    branches: [nazim/verify-v2.5.0-pre1]
+permissions:
+  contents: read
+jobs:
+  rebuild:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: cryptoadvance/specter-desktop
+          ref: 3831b4ed8a529148f0c3e596ef6ec9237b0831f2
+          fetch-depth: 0
+      - name: Assert source commit
+        shell: bash
+        run: test "$(git rev-parse HEAD)" = '3831b4ed8a529148f0c3e596ef6ec9237b0831f2'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: Install and build
+        shell: bash
+        run: |
+          pip install virtualenv
+          virtualenv --python=python3.10 .buildenv
+          source .buildenv/Scripts/activate
+          pip install colorama
+          pip install -r requirements.txt --require-hashes
+          pip install -e ".[test]"
+          pip install build==0.10.0
+          python -m build
+          pip install ./dist/cryptoadvance_specter-*.whl
+      - name: Install PyInstaller requirements
+        shell: bash
+        run: |
+          source .buildenv/Scripts/activate
+          cd pyinstaller
+          pip install -r requirements.txt
+      - name: Build specterd
+        shell: bash
+        env:
+          PYTHONHASHSEED: '0'
+        run: |
+          source .buildenv/Scripts/activate
+          export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD)
+          test "$SOURCE_DATE_EPOCH" -gt 0
+          echo v2.5.0-pre1 > pyinstaller/version.txt
+          cd pyinstaller
+          pyinstaller specterd.spec
+      - name: Package release and record EXE hash
+        shell: bash
+        run: |
+          mkdir -p release
+          cd pyinstaller/dist
+          sha256sum specterd.exe > ../../release/exe.sha256
+          7z a -mtm=off -mtc=off -mta=off ../../release/specterd-v2.5.0-pre1-win64.zip specterd.exe
+          cd ../..
+          sha256sum release/specterd-v2.5.0-pre1-win64.zip > release/zip.sha256
+          git rev-parse HEAD > release/source-commit.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: independent-rebuild-v2.5.0-pre1
+          path: release/*
+          retention-days: 7
