@@ -2,6 +2,8 @@ name: Independent Windows specterd v2.5.0-pre1 rebuild
 on:
   push:
     branches: [nazim/verify-v2.5.0-pre1]
+  pull_request:
+    branches: [master]
 permissions:
   contents: read
 jobs:
