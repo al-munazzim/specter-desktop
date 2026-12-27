@@ -1,7 +1,6 @@
 name: Independent Windows builds v2.5.0
 on:
-  push:
-    branches: [verify-2767-v250]
+  workflow_dispatch:
 permissions:
   contents: read
 env:
