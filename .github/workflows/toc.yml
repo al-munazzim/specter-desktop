@@ -4,6 +4,7 @@ on:
     # branches (`gh-readonly-queue/...`) are temporary GitHub-managed refs and
     # must never be modified.
     branches-ignore:
+      - smoke-2773
       - "gh-readonly-queue/**"
     tags:
       - "**"

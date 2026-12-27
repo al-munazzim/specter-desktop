@@ -1,0 +1,58 @@
+name: Fork specterd smoke 2773
+on:
+  push:
+    branches: [smoke-2773]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    if: github.repository == 'al-munazzim/specter-desktop'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-latest, macos-15-intel, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 0902fe97de264622d7c915c5ae48902b9e525cf6
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - if: runner.os == 'macOS'
+        run: brew install libusb
+      - name: Build and exercise packaged CLI
+        run: |
+          set -eo pipefail
+          git rev-parse HEAD
+          export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD)
+          python -m pip install virtualenv==20.35.4
+          python -m virtualenv .buildenv
+          if [[ $RUNNER_OS == Windows ]]; then
+            source .buildenv/Scripts/activate
+            pip install colorama
+            exe=./dist/specterd.exe
+          else
+            source .buildenv/bin/activate
+            exe=./dist/specterd
+          fi
+          pip install -r requirements.txt --require-hashes
+          pip install -e '.[test]' build==0.10.0
+          python -m build
+          pip install ./dist/cryptoadvance_specter-*.whl
+          cd pyinstaller
+          pip install -r requirements.txt
+          python -c 'from importlib.metadata import version; print(version("embit")); assert version("embit") == "0.8.0"'
+          printf '0.0.0-test\n' > version.txt
+          PYTHONHASHSEED=0 pyinstaller specterd.spec
+          if [[ $RUNNER_OS == macOS ]]; then
+            file "$exe" | grep "$(uname -m)"
+          fi
+          "$exe" --help
+          "$exe" server --help
