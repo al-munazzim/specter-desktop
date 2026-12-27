@@ -1,0 +1,86 @@
+name: Independent Windows builds v2.5.0
+on:
+  push:
+    branches: [verify-2767-v250]
+permissions:
+  contents: read
+env:
+  PYTHON_VERSION: '3.10'
+jobs:
+  rebuild:
+    if: github.repository == 'al-munazzim/specter-desktop'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        replica: [a, b]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: cryptoadvance/specter-desktop
+          ref: refs/tags/v2.5.0
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify release source
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = 2bbc79c8e48bd511c39020f3e2ee4d9c038d7c71
+          git log -1 --format='%H %ct'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Install and build
+        shell: bash
+        run: |
+          pip install virtualenv
+          virtualenv --python=python${{ env.PYTHON_VERSION }} .buildenv
+          source .buildenv/Scripts/activate
+          pip install colorama  # Windows-only transitive dep of click, not in requirements.txt
+          pip install -r requirements.txt --require-hashes
+          pip install -e ".[test]"
+          pip install build==0.10.0
+          python -m build
+          pip install ./dist/cryptoadvance_specter-*.whl
+      - name: Install PyInstaller requirements
+        shell: bash
+        run: |
+          source .buildenv/Scripts/activate
+          cd pyinstaller
+          pip install -r requirements.txt
+      - name: Build specterd
+        shell: bash
+        env:
+          PYTHONHASHSEED: '0'
+        run: |
+          source .buildenv/Scripts/activate
+          export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD)
+          test "$SOURCE_DATE_EPOCH" -gt 0
+          VERSION=v2.5.0
+          echo "$VERSION" > pyinstaller/version.txt
+          cd pyinstaller
+          pyinstaller specterd.spec
+          cd ..
+      - name: Package release
+        shell: bash
+        run: |
+          VERSION=v2.5.0
+          mkdir -p release
+          cd pyinstaller/dist
+          # 7-Zip otherwise stores the freshly built exe's varying file times.
+          7z a -mtm=off -mtc=off -mta=off ../../release/specterd-${VERSION}-win64.zip specterd.exe
+          cd ../..
+      - name: Record build inputs and hashes
+        shell: bash
+        run: |
+          source .buildenv/Scripts/activate
+          git rev-parse HEAD > release/source.txt
+          python -VV >> release/source.txt
+          pip list --format=freeze > release/packages.txt
+          sha256sum pyinstaller/dist/specterd.exe release/specterd-v2.5.0-win64.zip | tee release/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: specterd-v250-${{ matrix.replica }}
+          path: release/
+          if-no-files-found: error
+          retention-days: 14
